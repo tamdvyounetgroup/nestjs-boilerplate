@@ -58,3 +58,13 @@ GOOGLE_CLIENT_SECRET=
 APPLE_APP_AUDIENCE=[]
 
 WORKER_HOST=redis://redis:6379/1
+
+# ── Zalo Session Worker ──────────────────────────────────────────────
+WORKER_ID=worker-1
+ZALO_MAX_ACCOUNTS=50
+ZALO_SELF_LISTEN=false
+ZALO_QR_TMP_DIR=/tmp
+REDIS_HOST=localhost
+REDIS_PORT=6379
+REDIS_PASSWORD=
+REDIS_DB=0
