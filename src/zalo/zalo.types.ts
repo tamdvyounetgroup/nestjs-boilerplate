@@ -58,4 +58,5 @@ export interface SessionEntry {
   reconnectCount: number;
   reconnectTimer?: NodeJS.Timeout;
   stopping: boolean;
+  lastSentAt?: number; // timestamp lần gửi gần nhất (giãn cách + jitter)
 }

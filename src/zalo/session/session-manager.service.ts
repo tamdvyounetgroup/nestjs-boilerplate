@@ -263,6 +263,10 @@ export class SessionManagerService implements OnApplicationShutdown {
       return;
     }
     try {
+      // Chống pattern máy: giãn cách tối thiểu + jitter ngẫu nhiên giữa các lần gửi
+      // của cùng 1 account.
+      await this.throttleSend(entry);
+
       const threadType =
         cmd.threadType === 1 ? ThreadType.Group : ThreadType.User;
       const content = cmd.payload?.text ?? cmd.payload;
@@ -371,6 +375,20 @@ export class SessionManagerService implements OnApplicationShutdown {
       if (entry.stopping) return;
       void this.loginFromCredentials(entry);
     }, delay);
+  }
+
+  /** Giãn cách tối thiểu + jitter ngẫu nhiên giữa các lần gửi của 1 account. */
+  private async throttleSend(entry: SessionEntry): Promise<void> {
+    const MIN_GAP_MS = 1000;
+    const JITTER_MAX_MS = 1500;
+    const now = Date.now();
+    const since = entry.lastSentAt ? now - entry.lastSentAt : MIN_GAP_MS;
+    const base = since < MIN_GAP_MS ? MIN_GAP_MS - since : 0;
+    const delay = base + Math.floor(Math.random() * JITTER_MAX_MS);
+    if (delay > 0) {
+      await new Promise((r) => setTimeout(r, delay));
+    }
+    entry.lastSentAt = Date.now();
   }
 
   private publishStatus(
