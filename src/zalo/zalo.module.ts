@@ -8,6 +8,7 @@ import { SessionManagerService } from './session/session-manager.service';
 import { CommandConsumerService } from './command/command-consumer.service';
 import { HeartbeatService } from './heartbeat/heartbeat.service';
 import { ZaloHealthController } from './health/zalo-health.controller';
+import { ZaloAdminController } from './admin/zalo-admin.controller';
 
 /**
  * NestJS Zalo Session Worker.
@@ -20,7 +21,7 @@ import { ZaloHealthController } from './health/zalo-health.controller';
     ScheduleModule.forRoot(),
     RedisModule,
   ],
-  controllers: [ZaloHealthController],
+  controllers: [ZaloHealthController, ZaloAdminController],
   providers: [
     EventPublisherService,
     SessionManagerService,

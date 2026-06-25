@@ -32,6 +32,8 @@ const BACKOFF_MS = [1000, 2000, 5000, 15000, 30000, 60000];
 export class SessionManagerService implements OnApplicationShutdown {
   private readonly logger = new Logger(SessionManagerService.name);
   private readonly sessions = new Map<string, SessionEntry>();
+  /** QR mới nhất theo account (cho app tối thiểu GET trực tiếp, không cần Redis). */
+  private readonly lastQr = new Map<string, any>();
   private readonly cfg: ZaloConfig;
 
   constructor(
@@ -57,6 +59,49 @@ export class SessionManagerService implements OnApplicationShutdown {
 
   getAccountIds(): string[] {
     return [...this.sessions.keys()];
+  }
+
+  // ── API trực tiếp (in-process) cho app tối thiểu / PoC, không qua Redis ─────
+  getQr(accountId: string) {
+    const entry = this.sessions.get(accountId);
+    return {
+      account_id: accountId,
+      status: entry?.status ?? 'UNKNOWN',
+      qr: this.lastQr.get(accountId) ?? null,
+    };
+  }
+
+  /** Gọi trực tiếp 1 method zca-js và TRẢ KẾT QUẢ ngay (in-process). */
+  async callDirect(
+    accountId: string,
+    method: string,
+    args: any[] = [],
+  ): Promise<any> {
+    const entry = this.sessions.get(accountId);
+    if (!entry?.api || entry.status !== AccountStatus.Live) {
+      throw new Error('no_live_session');
+    }
+    const fn = (entry.api as any)[method];
+    if (typeof fn !== 'function') {
+      throw new Error(`method_not_found: ${method}`);
+    }
+    return await fn.apply(entry.api, Array.isArray(args) ? args : []);
+  }
+
+  /** Gửi text trực tiếp, trả kết quả ngay (có throttle/jitter). */
+  async sendDirectText(
+    accountId: string,
+    threadId: string,
+    threadType: number,
+    text: string,
+  ): Promise<any> {
+    const entry = this.sessions.get(accountId);
+    if (!entry?.api || entry.status !== AccountStatus.Live) {
+      throw new Error('no_live_session');
+    }
+    await this.throttleSend(entry);
+    const tt = threadType === 1 ? ThreadType.Group : ThreadType.User;
+    return entry.api.sendMessage(text, threadId, tt);
   }
 
   // ── START_ACCOUNT: login bằng cookie ──────────────────────────────────────
@@ -178,6 +223,10 @@ export class SessionManagerService implements OnApplicationShutdown {
         (ev: any) => {
           switch (ev.type) {
             case 0: // QRCodeGenerated
+              this.lastQr.set(cmd.account_id, {
+                event: 'QR_GENERATED',
+                image: ev.data?.image,
+              });
               void this.events.publish(ZaloEventType.QrGenerated, {
                 account_id: cmd.account_id,
                 image: ev.data?.image,
@@ -367,6 +416,7 @@ export class SessionManagerService implements OnApplicationShutdown {
       /* ignore */
     }
     this.sessions.delete(accountId);
+    this.lastQr.delete(accountId);
     this.logger.log(`Account ${accountId} đã dừng.`);
   }
 
