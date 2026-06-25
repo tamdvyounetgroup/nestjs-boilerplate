@@ -40,11 +40,20 @@ export interface StopAccountCommand extends BaseCommand {
   cmd: ZaloCommandType.StopAccount | ZaloCommandType.Logout;
 }
 
+/** Gọi bất kỳ method nào của zca-js api: entry.api[method](...args). */
+export interface ApiCallCommand extends BaseCommand {
+  cmd: ZaloCommandType.ApiCall;
+  request_id: string;
+  method: string;
+  args: any[];
+}
+
 export type ZaloCommand =
   | StartAccountCommand
   | StartQrCommand
   | SendMessageCommand
-  | StopAccountCommand;
+  | StopAccountCommand
+  | ApiCallCommand;
 
 /** 1 session sống trong worker. */
 export interface SessionEntry {

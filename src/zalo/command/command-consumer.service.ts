@@ -130,6 +130,8 @@ export class CommandConsumerService
       case ZaloCommandType.StopAccount:
       case ZaloCommandType.Logout:
         return this.sessions.stopAccount(cmd);
+      case ZaloCommandType.ApiCall:
+        return this.sessions.apiCall(cmd);
       default:
         this.logger.warn(`Lệnh không rõ: ${(cmd as any).cmd}`);
     }

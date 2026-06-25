@@ -9,6 +9,9 @@ export const CONSUMER_GROUP = 'workers';
 /** Field name chứa JSON payload trong mỗi entry stream. */
 export const PAYLOAD_FIELD = 'payload';
 
+/** Prefix key trả kết quả request-reply (API_CALL): zalo:result:{request_id}. */
+export const RESULT_KEY_PREFIX = 'zalo:result:';
+
 /** DI token cho ioredis client (publish/general). */
 export const REDIS_CLIENT = 'ZALO_REDIS_CLIENT';
 
@@ -20,6 +23,8 @@ export enum ZaloCommandType {
   StopAccount = 'STOP_ACCOUNT',
   Relogin = 'RELOGIN',
   Logout = 'LOGOUT',
+  /** Gọi bất kỳ method nào của zca-js api trên session đang giữ (request-reply). */
+  ApiCall = 'API_CALL',
 }
 
 /** Sự kiện Node -> Laravel (ghi vào EVENTS_STREAM). */
@@ -30,6 +35,7 @@ export enum ZaloEventType {
   QrExpired = 'QR_EXPIRED',
   LoginSuccess = 'LOGIN_SUCCESS',
   Message = 'MESSAGE',
+  FriendEvent = 'FRIEND_EVENT',
   Status = 'STATUS',
   SendResult = 'SEND_RESULT',
   Heartbeat = 'HEARTBEAT',

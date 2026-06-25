@@ -1,5 +1,8 @@
 import { Injectable, Logger, OnApplicationShutdown } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { promises as fs } from 'fs';
+import * as os from 'os';
+import * as path from 'path';
 import { Zalo, ThreadType } from 'zca-js';
 import { EventPublisherService } from '../event/event-publisher.service';
 import { getImageMetadata } from '../image-metadata';
@@ -7,6 +10,7 @@ import { AccountStatus, ZaloEventType } from '../zalo.constants';
 import { ZaloConfig } from '../config/zalo-config.type';
 import { AllConfigType } from '../../config/config.type';
 import {
+  ApiCallCommand,
   SendMessageCommand,
   SessionEntry,
   StartAccountCommand,
@@ -269,12 +273,35 @@ export class SessionManagerService implements OnApplicationShutdown {
 
       const threadType =
         cmd.threadType === 1 ? ThreadType.Group : ThreadType.User;
-      const content = cmd.payload?.text ?? cmd.payload;
+
+      // Hỗ trợ ảnh/file: payload.attachments = mảng URL/đường dẫn.
+      // URL http(s) sẽ được tải về temp rồi đính kèm (zca-js nhận local path).
+      const attachments = (cmd.payload as any)?.attachments as
+        | string[]
+        | undefined;
+      let content: any = cmd.payload?.text ?? cmd.payload;
+      const tempFiles: string[] = [];
+
+      if (Array.isArray(attachments) && attachments.length > 0) {
+        const paths: string[] = [];
+        for (const a of attachments) {
+          if (/^https?:\/\//.test(a)) {
+            const p = await this.downloadToTemp(a);
+            tempFiles.push(p);
+            paths.push(p);
+          } else {
+            paths.push(a);
+          }
+        }
+        content = { msg: cmd.payload?.text ?? '', attachments: paths };
+      }
+
       const res = await entry.api.sendMessage(
         content,
         cmd.threadId,
         threadType,
       );
+      await this.cleanupTemp(tempFiles);
       await this.events.publish(ZaloEventType.SendResult, {
         job_id: cmd.job_id,
         account_id: cmd.account_id,
@@ -285,6 +312,38 @@ export class SessionManagerService implements OnApplicationShutdown {
       await this.events.publish(ZaloEventType.SendResult, {
         job_id: cmd.job_id,
         account_id: cmd.account_id,
+        ok: false,
+        error: (err as Error).message,
+      });
+    }
+  }
+
+  // ── API_CALL: gọi bất kỳ method nào của zca-js (clone toàn bộ n8n nodes) ────
+  async apiCall(cmd: ApiCallCommand): Promise<void> {
+    const entry = this.sessions.get(cmd.account_id);
+    if (!entry || !entry.api || entry.status !== AccountStatus.Live) {
+      await this.events.reply(cmd.request_id, {
+        ok: false,
+        error: 'no_live_session',
+      });
+      return;
+    }
+
+    const fn = (entry.api as any)[cmd.method];
+    if (typeof fn !== 'function') {
+      await this.events.reply(cmd.request_id, {
+        ok: false,
+        error: `method_not_found: ${cmd.method}`,
+      });
+      return;
+    }
+
+    try {
+      const args = Array.isArray(cmd.args) ? cmd.args : [];
+      const data = await fn.apply(entry.api, args);
+      await this.events.reply(cmd.request_id, { ok: true, data: data ?? null });
+    } catch (err) {
+      await this.events.reply(cmd.request_id, {
         ok: false,
         error: (err as Error).message,
       });
@@ -321,6 +380,18 @@ export class SessionManagerService implements OnApplicationShutdown {
         message,
       });
     });
+
+    // friend_event (lời mời/chấp nhận kết bạn...) — clone ZaloFriendTrigger.
+    try {
+      api.listener.on('friend_event', (event: any) => {
+        void this.events.publish(ZaloEventType.FriendEvent, {
+          account_id: accountId,
+          event,
+        });
+      });
+    } catch {
+      /* event không hỗ trợ — bỏ qua */
+    }
 
     // NOTE: tên event ngắt kết nối của zca-js cần xác minh ở PoC (checkpoint
     // checklist Phase 0). Thử bắt các event phổ biến để trigger reconnect.
@@ -375,6 +446,33 @@ export class SessionManagerService implements OnApplicationShutdown {
       if (entry.stopping) return;
       void this.loginFromCredentials(entry);
     }, delay);
+  }
+
+  /** Tải 1 URL về file tạm để đính kèm (zca-js attachments nhận local path). */
+  private async downloadToTemp(url: string): Promise<string> {
+    const res = await fetch(url);
+    if (!res.ok) throw new Error(`Tải file lỗi (${res.status}): ${url}`);
+    const buf = Buffer.from(await res.arrayBuffer());
+    let ext = '.bin';
+    try {
+      ext = path.extname(new URL(url).pathname) || '.bin';
+    } catch {
+      /* giữ .bin */
+    }
+    const name = `zalo-att-${Date.now()}-${Math.floor(Math.random() * 1e9)}${ext}`;
+    const fp = path.join(os.tmpdir(), name);
+    await fs.writeFile(fp, buf);
+    return fp;
+  }
+
+  private async cleanupTemp(files: string[]): Promise<void> {
+    for (const f of files) {
+      try {
+        await fs.unlink(f);
+      } catch {
+        /* ignore */
+      }
+    }
   }
 
   /** Giãn cách tối thiểu + jitter ngẫu nhiên giữa các lần gửi của 1 account. */
