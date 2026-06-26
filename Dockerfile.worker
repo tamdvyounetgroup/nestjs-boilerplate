@@ -1,0 +1,21 @@
+# ── Zalo Session Worker (NestJS) ─────────────────────────────────────────────
+# Build + chạy `node dist/main-worker`. Chỉ cần Redis (không DB).
+# Dùng bookworm-slim (glibc) để sharp prebuilt chạy ổn.
+
+FROM node:24-bookworm-slim AS build
+WORKDIR /app
+ENV HUSKY=0
+COPY package*.json ./
+RUN npm ci
+COPY . .
+RUN npm run build && npm prune --omit=dev
+
+FROM node:24-bookworm-slim
+WORKDIR /app
+ENV NODE_ENV=production
+ENV HUSKY=0
+COPY --from=build /app/node_modules ./node_modules
+COPY --from=build /app/dist ./dist
+COPY --from=build /app/package.json ./
+EXPOSE 3100
+CMD ["node", "dist/main-worker.js"]
